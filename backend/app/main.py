@@ -17,7 +17,13 @@ MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 app = FastAPI(title="Founder Outreach API", version="1.0")
 origins = os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",")
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_origin_regex=r"https://proofr[a-z0-9-]*\.vercel\.app",
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.on_event("startup")
