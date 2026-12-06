@@ -1,11 +1,3 @@
-"""
-End-to-end backend check without a server or SMTP.
-
-Run from backend/:   python -m tests.test_workflow
-Uses a COPY of data/app.db, sets DRY_RUN=1, so nothing is emailed and
-your real database is untouched.
-"""
-
 import os
 import shutil
 import tempfile

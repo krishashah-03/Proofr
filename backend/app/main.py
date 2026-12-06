@@ -2,6 +2,7 @@ import shutil
 import uuid
 from pathlib import Path
 from typing import List, Optional
+import os
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,18 +16,21 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 app = FastAPI(title="Founder Outreach API", version="1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+origins = os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",")
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"])
 
 
 @app.on_event("startup")
 def startup():
     init_db()
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    from app.db import get_connection
+    conn = get_connection()
+    empty = conn.execute("SELECT COUNT(*) FROM founders").fetchone()[0] == 0
+    conn.close()
+    if empty:
+        from scripts.load_db import load_startups
+        load_startups()
 
 
 def run(fn, *args, **kwargs):
