@@ -43,6 +43,7 @@ SCHOOLS: Dict[str, List[str]] = {
     "DAIICT": ["DAIICT", "DA-IICT", "Dhirubhai Ambani Institute"],
     "Nirma University": ["Nirma University", "Nirma Institute of Technology"],
     "Gujarat University": ["Gujarat University"],
+    "Gujarat Technological University": ["Gujarat Technological University", "GTU"],
     "CEPT University": ["CEPT University"],
     "Delhi Technological University": ["Delhi Technological University", "DTU", "Delhi College of Engineering"],
     "VIT": ["VIT Vellore", "Vellore Institute of Technology"],
@@ -225,12 +226,51 @@ def split_sections(text: str) -> Dict[str, str]:
     return {k: "\n".join(v) for k, v in sections.items()}
 
 
-def role_headers(section_text: str) -> List[str]:
+ROLE_WORDS = re.compile(
+    r"\b(intern|internship|engineer|engineering|developer|analyst|manager|lead|designer|"
+    r"consultant|scientist|associate|founder|co-founder|trainee|architect|sde|sre|"
+    r"programmer|specialist|administrator|researcher|assistant|officer|executive|"
+    r"head|director|member|volunteer|freelance|contract|subject matter expert|sme)\b",
+    re.IGNORECASE,
+)
+DEGREE_WORDS = re.compile(
+    r"\b(b\.?\s?e|b\.?\s?tech|m\.?\s?tech|b\.?\s?sc|m\.?\s?sc|bca|mca|mba|ph\.?d|"
+    r"bachelor|master|diploma|degree|hsc|ssc|class xii|class x|cgpa|gpa|"
+    r"computer engineering|information technology|computer science)\b",
+    re.IGNORECASE,
+)
+SPLIT_ON = re.compile(r"\s*(?:\||·|•|—|–| - | at | @ |,)\s*")
+ORG_HINTS = re.compile(
+    r"\b(technologies|technology|systems|solutions|labs|limited|ltd|pvt|inc|llc|corp|"
+    r"company|software|services|university|college|institute|school|academy)\b",
+    re.IGNORECASE,
+)
+
+
+def pick_org(text: str, avoid: re.Pattern) -> str:
+    """'Backend Engineering Intern | ByteBridge Technologies' -> 'ByteBridge Technologies'.
+
+    Split a header on common separators and keep the part that looks like an
+    organisation rather than a role or a degree.
+    """
+    parts = [p.strip(" |,-") for p in SPLIT_ON.split(text) if p and p.strip(" |,-")]
+    if len(parts) <= 1:
+        return text.strip()
+    orgs = [p for p in parts if ORG_HINTS.search(p) and not avoid.search(p)]
+    if orgs:
+        return orgs[0]
+    clean = [p for p in parts if not avoid.search(p)]
+    return clean[0] if clean else parts[-1]
+
+
+def role_headers(section_text: str, avoid: re.Pattern = ROLE_WORDS) -> List[str]:
     """Organisation names = text next to a date range.
 
     Handles both layouts:
       'Crest Data Systems  January 2026 - May 2026'   (same line)
       'Crest Data Systems' / 'January 2026 - May 2026' (date on next line)
+    and strips a role or degree from the same line:
+      'Backend Engineering Intern | ByteBridge Technologies' -> 'ByteBridge Technologies'
     """
     lines = [l.strip() for l in section_text.splitlines() if l.strip()]
     names: List[str] = []
@@ -245,6 +285,13 @@ def role_headers(section_text: str) -> List[str]:
             prev = lines[i - 1] if i > 0 else ""
             name = "" if prev.startswith(("•", "-", "*")) else prev
         name = re.sub(r"\s{2,}.*$", "", name).strip()
+        name = pick_org(name, avoid)
+        # 'Acme Corp' / 'Data Analyst  Jan 2022 - Dec 2023': the line with the
+        # date holds only the role, so the organisation is the line above.
+        if avoid.search(name) and not ORG_HINTS.search(name) and i > 0:
+            prev = lines[i - 1]
+            if not prev.startswith(("•", "-", "*")) and not DATE_RANGE.search(prev):
+                name = pick_org(prev, avoid)
         if 2 < len(name) < 80 and name not in names:
             names.append(name)
     return names
@@ -266,7 +313,7 @@ def extract_resume_profile(text: str) -> Dict[str, List[str]]:
     education = sections.get("education", "")
     experience = sections.get("experience", "")
 
-    schools = extract_entities(education, SCHOOLS) or role_headers(education)
+    schools = extract_entities(education, SCHOOLS) or role_headers(education, DEGREE_WORDS)
     companies = role_headers(experience)
     # Map employer headers to canonical names when we know them
     # ("Deep Industries Limited" -> "Deep Industries").
